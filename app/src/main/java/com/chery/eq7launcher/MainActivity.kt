@@ -40,12 +40,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        hideSystemBars()
         setContent { LauncherRoot(alertPlayer) }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) return
+        hideSystemBars()
+    }
+
+    private fun hideSystemBars() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -59,16 +64,17 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** لوحة تصميم ثابتة 1344×756 (أبعاد التصاميم) تُحجَّم لملاءمة الشاشة. */
+/** لوحة تصميم بارتفاع ثابت 756dp وعرض مرن لملء شاشة السيارة العريضة 1920×720 بالكامل دون هوامش أو قص. */
 @Composable
 private fun DesignCanvas(content: @Composable BoxScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF060B10)), Alignment.Center) {
-        val scale = minOf(constraints.maxWidth / 1344f, constraints.maxHeight / 756f)
+        val scale = constraints.maxHeight / 756f
+        val canvasWidthDp = (constraints.maxWidth / scale).dp
         CompositionLocalProvider(
             LocalDensity provides Density(scale, 1f),
             LocalLayoutDirection provides LayoutDirection.Ltr
         ) {
-            Box(Modifier.requiredSize(1344.dp, 756.dp), content = content)
+            Box(Modifier.requiredSize(canvasWidthDp, 756.dp), content = content)
         }
     }
 }
@@ -80,6 +86,12 @@ private fun ComponentActivity.LauncherRoot(alertPlayer: SpeedAlertPlayer) {
     var cleaning by remember { mutableStateOf(0) }
     val update: Update = { change -> state = state.change() }
     val audio = remember { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val telemetry = remember { CarTelemetryBridge(applicationContext) }
+
+    DisposableEffect(Unit) {
+        telemetry.connect()
+        onDispose { telemetry.disconnect() }
+    }
 
     LaunchedEffect(Unit) {
         val saved = applicationContext.loadState()
@@ -88,6 +100,18 @@ private fun ComponentActivity.LauncherRoot(alertPlayer: SpeedAlertPlayer) {
         state = saved.copy(volumePercent = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max)
         loaded = true
     }
+
+    LaunchedEffect(loaded) {
+        if (!loaded) return@LaunchedEffect
+        while (true) {
+            val updated = telemetry.readInto(state.vehicle)
+            if (updated != state.vehicle) {
+                state = state.copy(vehicle = updated)
+            }
+            delay(500)
+        }
+    }
+
     if (loaded) {
         val json = state.toJson()
         LaunchedEffect(json) { delay(200); applicationContext.saveState(json) }
@@ -177,3 +201,11 @@ private fun ComponentActivity.LauncherRoot(alertPlayer: SpeedAlertPlayer) {
         }
     }
 }
+```[cite: 2]
+
+---
+
+بعد عمل **Commit** وبناء الـ APK وتثبيته على شاشة السيارة، نفّذ هذين الأمرين لمنح التطبيق صلاحيات قراءة السرعة والبطارية:
+```cmd
+adb shell pm grant com.chery.eq7launcher android.car.permission.CAR_SPEED
+adb shell pm grant com.chery.eq7launcher android.car.permission.CAR_ENERGY
