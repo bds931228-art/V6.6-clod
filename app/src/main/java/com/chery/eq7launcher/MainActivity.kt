@@ -201,11 +201,3 @@ private fun ComponentActivity.LauncherRoot(alertPlayer: SpeedAlertPlayer) {
         }
     }
 }
-```[cite: 2]
-
----
-
-بعد عمل **Commit** وبناء الـ APK وتثبيته على شاشة السيارة، نفّذ هذين الأمرين لمنح التطبيق صلاحيات قراءة السرعة والبطارية:
-```cmd
-adb shell pm grant com.chery.eq7launcher android.car.permission.CAR_SPEED
-adb shell pm grant com.chery.eq7launcher android.car.permission.CAR_ENERGY
